@@ -236,6 +236,78 @@ export async function activate(ctx) {
     },
   });
 
+  // ---------- commits: where the message is written (local model or an agent's CLI) ----------
+  // The agent CLIs (Claude Code, Codex, Gemini…) belong to the agent mods; this mod only borrows
+  // them through the Agent Runtime, so it needs no `process` permission of its own. A CLI counts
+  // as available when its agent is in "cli" mode and the binary is on the PATH.
+  let runtime = null;
+  try {
+    runtime = await ctx.mods.get("aicode.agent-runtime");
+  } catch {}
+  const cliAgents = async () => {
+    if (!runtime) return [];
+    const found = [];
+    for (const agent of await runtime.listProviders().catch(() => [])) {
+      try {
+        const status = await agent.status(true);
+        if (status.mode === "cli" && status.ready) found.push({ agent, status });
+      } catch {}
+    }
+    return found;
+  };
+  /** The agent chosen in the settings when its CLI is usable; null means "use the local model". */
+  const resolveSource = async () => {
+    let want = String(s("commitSource", "") || "");
+    // Never chosen: if some agent CLI exists, ask once (the diff would leave the machine otherwise unasked).
+    if (!want) want = (await cliAgents()).length ? (await pickSource()) ?? "local" : "local";
+    if (want === "local") return null;
+    const hit = (await cliAgents()).find((x) => x.agent.id === want);
+    if (hit) return hit;
+    ctx.window.showWarning(`The "${want}" CLI is not available (not installed, or its agent is not in CLI mode): using the local model.`);
+    return null;
+  };
+  const sourceLabel = () => {
+    const want = String(s("commitSource", "") || "local");
+    return want === "local" ? "the local model" : want;
+  };
+  const runAgent = async ({ agent, status }, prompt, cwd) => {
+    let text = "";
+    let result = null;
+    const run = await agent.run({
+      prompt,
+      cwd,
+      model: String(s("commitAgentModel", "") || "").trim() || status.defaultModel || "",
+      autoApprove: false, // only text is wanted: nothing is edited or run
+      onText: (t) => { text += t; },
+      onTool() {},
+      onSession() {},
+      onResult: (r) => { result = r; },
+      onLog() {},
+    });
+    const timer = setTimeout(() => run.kill(), 120_000);
+    try {
+      const { error } = await run.done;
+      if (error) throw new Error(error);
+    } finally {
+      clearTimeout(timer);
+    }
+    return text.trim() ? text : String(result?.text ?? "");
+  };
+  const pickSource = async () => {
+    const items = [{ id: "local", label: "Local model", description: "Local Inference (no CLI needed)" }];
+    for (const { agent, status } of await cliAgents()) items.push({ id: agent.id, label: agent.name, description: status.detail });
+    if (items.length === 1) ctx.window.showInfo("No agent CLI was found (Claude Code, Codex, Gemini…): install one and set its agent to CLI mode.");
+    const current = String(s("commitSource", "") || "");
+    const choice = await ctx.window.showQuickPick(
+      items.map((i) => ({ ...i, label: `${i.id === current ? "✓ " : ""}${i.label}` })),
+      { placeholder: "Write commit messages with…" },
+    );
+    if (!choice) return null;
+    await ctx.settings.set("commitSource", choice.id);
+    paintButtons();
+    return choice.id;
+  };
+
   // ---------- commits: the whole message ----------
   const cleanMessage = (text) => {
     let t = String(text ?? "").replace(/\r/g, "");
@@ -252,7 +324,8 @@ export async function activate(ctx) {
     const c = await commitContext(true);
     if (!c) return ctx.window.showInfo("Open a folder with a git repository first.");
     if (!c.stat && !c.diff) return ctx.window.showInfo("There are no changes to describe.");
-    await prepare();
+    const source = await resolveSource();
+    if (!source) await prepare();
     const lang = String(s("commitLanguage", "") || "").trim();
     const system = [
       "You write git commit messages. Reply with only the commit message: no explanations, no quotes, no code fences.",
@@ -264,9 +337,16 @@ export async function activate(ctx) {
     const user = `${c.staged ? "Staged changes" : "Changes (nothing is staged; all of these will be committed)"}:\n${c.stat}\n\n${c.diff}`;
     let message;
     try {
-      message = cleanMessage(await track(chat({ model: commitModel(), system, user })));
-      ok();
+      if (source) {
+        // An agent CLI has no system slot and could wander off to read files: say what is wanted.
+        const prompt = `${system}\nDo not use any tools and do not read any files: answer only from the changes below.\n\n${user}`;
+        message = cleanMessage(await runAgent(source, prompt, c.root));
+      } else {
+        message = cleanMessage(await track(chat({ model: commitModel(), system, user })));
+        ok();
+      }
     } catch (e) {
+      if (source) return ctx.window.showError(`${source.agent.name} could not write the commit message: ${e.message ?? e}`);
       return fail(e, { slot: "commit", explicit: true });
     }
     if (!message) return ctx.window.showWarning("The model returned an empty message.");
@@ -304,18 +384,22 @@ export async function activate(ctx) {
   // ---------- the ✨ button in the Source Control message box ----------
   // The Git mod rebuilds its view often, so the button is put back whenever a message box shows up
   // without one.
-  const BUTTON_TITLE = "Generate Commit Message with the local model (Ctrl+Alt+M)";
+  const buttonTitle = () => `Generate Commit Message with ${sourceLabel()} (Ctrl+Alt+M) — right-click to change`;
   const placeButton = (box) => {
     const ta = box.querySelector("textarea");
     if (!ta) return;
     let btn = box.querySelector(":scope > .lac-generate");
     if (!btn) {
-      btn = ctx.ui.iconButton(generating ? "loading~spin" : "sparkle", BUTTON_TITLE, (e) => {
+      btn = ctx.ui.iconButton(generating ? "loading~spin" : "sparkle", buttonTitle(), (e) => {
         e.preventDefault();
         generateCommit();
       });
       btn.classList.add("lac-generate");
       btn.tabIndex = -1;
+      btn.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        pickSource().catch(fail);
+      });
       // Keep the focus (and the ghost text) in the box when the button is pressed.
       btn.addEventListener("mousedown", (e) => e.preventDefault());
       box.append(btn);
@@ -329,7 +413,7 @@ export async function activate(ctx) {
     for (const btn of document.querySelectorAll(".scm-input > .lac-generate")) {
       btn.replaceChildren(ctx.ui.icon(generating ? "loading~spin" : "sparkle"));
       btn.disabled = generating;
-      btn.title = generating ? "Writing the commit message…" : BUTTON_TITLE;
+      btn.title = generating ? "Writing the commit message…" : buttonTitle();
     }
   };
   const decorate = () => document.querySelectorAll(".scm-input").forEach(placeButton);
@@ -352,9 +436,13 @@ export async function activate(ctx) {
     },
   });
 
-  ctx.settings.onDidChange(clearGhost);
+  ctx.settings.onDidChange(() => {
+    clearGhost();
+    paintButtons();
+  });
   ctx.config.watch("*", clearGhost, "aicode.local-inference");
   ctx.commands.register("commitAssistant.trigger", triggerCommit);
   ctx.commands.register("autocomplete.generateCommit", generateCommit);
+  ctx.commands.register("commitAssistant.pickSource", pickSource);
   return { generateCommit };
 }

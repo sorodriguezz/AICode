@@ -19,8 +19,8 @@ const STYLE = `
 .term-split.column { flex-direction: column; }
 .term-pane { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
 .term-pane::after { content: ""; position: absolute; inset: 0; z-index: 3; border: 1px solid transparent; pointer-events: none; }
-.term-pane.focused::after { border-color: color-mix(in srgb, var(--aicode-focusBorder) 45%, transparent); }
-.term-pane:focus-within::after { border-color: color-mix(in srgb, var(--aicode-focusBorder) 75%, transparent); }
+.term-group.split .term-pane.focused::after { border-color: color-mix(in srgb, var(--aicode-focusBorder) 45%, transparent); }
+.term-group.split .term-pane:focus-within::after { border-color: color-mix(in srgb, var(--aicode-focusBorder) 75%, transparent); }
 .term-pane.file-drop-target::after { border: 2px dashed var(--aicode-focusBorder); background: color-mix(in srgb, var(--aicode-focusBorder) 8%, transparent); }
 .term-pane .xterm-host { position: absolute; inset: 4px 2px 2px 16px; }
 .term-sash { flex: 0 0 5px; position: relative; z-index: 4; cursor: col-resize; touch-action: none; outline: none; }

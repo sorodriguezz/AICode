@@ -17,6 +17,11 @@
         "title": "Generate Commit Message",
         "category": "Git",
         "keybinding": "mod+alt+m"
+      },
+      {
+        "id": "commitAssistant.pickSource",
+        "title": "Choose Commit Message Source\u2026",
+        "category": "Git"
       }
     ],
     "settings": {
@@ -33,12 +38,12 @@
           "plain"
         ],
         "default": "auto",
-        "description": "auto: follows the repository's recent commits. conventional: feat:, fix:, chore:… plain: a short imperative sentence."
+        "description": "auto: follows the repository's recent commits. conventional: feat:, fix:, chore:\u2026 plain: a short imperative sentence."
       },
       "commitLanguage": {
         "type": "string",
         "default": "",
-        "description": "Language for generated commit messages (English, Español…). Empty: the one the recent commits use."
+        "description": "Language for generated commit messages (English, Espa\u00f1ol\u2026). Empty: the one the recent commits use."
       },
       "debounceMs": {
         "type": "number",
@@ -49,6 +54,16 @@
         "type": "number",
         "default": 0.1,
         "description": "Lower is more predictable."
+      },
+      "commitSource": {
+        "type": "string",
+        "default": "",
+        "description": "Who writes the whole commit message: \"local\" (Local Inference) or the id of an agent whose CLI is installed and in CLI mode (claude, codex, gemini\u2026). Empty: ask the first time when an agent CLI is available, otherwise local. If the chosen CLI disappears, the local model is used. Ghost text always uses the local model. Right-click the \u2728 button to change."
+      },
+      "commitAgentModel": {
+        "type": "string",
+        "default": "",
+        "description": "Model passed to the agent CLI (e.g. haiku, sonnet, gpt-5-mini, gemini-2.5-flash). Empty: the CLI's default."
       }
     }
   },
@@ -56,5 +71,8 @@
     "aicode.local-inference",
     "aicode.git",
     "aicode.git-core"
+  ],
+  "optionalDependencies": [
+    "aicode.agent-runtime"
   ]
 }
