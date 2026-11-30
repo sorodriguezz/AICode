@@ -13,6 +13,7 @@ import { EditorService, DEFAULT_FONT_SIZE } from "./core/editor";
 import { Workspace } from "./core/workspace";
 import { ModHost, decorations } from "./core/mods";
 import { registerModManager } from "./core/modManager";
+import { registerModsView } from "./core/modsView";
 import { applyTheme, BUILTIN_DARK, BUILTIN_LIGHT, ThemeEntry } from "./core/theme";
 import { configureFileIcons, setIconTheme, iconThemes, currentIconTheme } from "./core/fileIcons";
 import { quickInput, fuzzyScore, highlight, pick, notify, QuickItem, dialog, inputBox } from "./core/widgets";
@@ -129,6 +130,8 @@ async function boot() {
   // …and so do native contexts and global shortcuts.
   await invoke("native_reset").catch(() => {});
   await host.load(modList);
+  // After the mods, so the Explorer is already there: the side bar opens on it, not on Mods.
+  registerModsView(wb, host, editors);
   config.installJsonSchemas(modList.map((m) => m.id));
   const allThemes = (): ThemeEntry[] => [BUILTIN_DARK, BUILTIN_LIGHT, ...host.themes];
 
@@ -1086,6 +1089,15 @@ function registerWorkbenchCommands(
           recording = { command, stop };
         };
 
+        // The search box lives outside render() so typing doesn't recreate it (which dropped focus).
+        const search = h("input", { class: "input", placeholder: "Search commands and keys", value: filter, oninput: (e: Event) => { filter = (e.target as HTMLInputElement).value; render(); } });
+        const tableHost = h("div", null);
+        page.append(
+          h("h1", null, "Keyboard Shortcuts"),
+          h("p", { class: "muted" }, "Click a shortcut to change it. Yours are kept in the current profile and replace the default of that command; mods declare their own defaults in mod.json."),
+          h("div", { class: "mods-toolbar" }, search),
+          tableHost,
+        );
         const render = () => {
           const q = filter.toLowerCase();
           const rows = commands
@@ -1093,11 +1105,7 @@ function registerWorkbenchCommands(
             .map((c) => ({ c, key: commands.keybindingFor(c.id), owner: commands.keybindingOwner(c.id) }))
             .filter(({ c, key }) => !q || `${c.category ?? ""}: ${c.title} ${c.id} ${key ?? ""}`.toLowerCase().includes(q))
             .sort((a, b) => (a.c.category ?? "").localeCompare(b.c.category ?? "") || a.c.title.localeCompare(b.c.title));
-          const search = h("input", { class: "input", placeholder: "Search commands and keys", value: filter, oninput: (e: Event) => { filter = (e.target as HTMLInputElement).value; render(); (page.querySelector(".mods-toolbar input") as HTMLInputElement)?.focus(); } });
-          page.replaceChildren(
-            h("h1", null, "Keyboard Shortcuts"),
-            h("p", { class: "muted" }, "Click a shortcut to change it. Yours are kept in the current profile and replace the default of that command; mods declare their own defaults in mod.json."),
-            h("div", { class: "mods-toolbar" }, search),
+          tableHost.replaceChildren(
             h(
               "table",
               { class: "res-table keys-table" },

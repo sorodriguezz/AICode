@@ -3,6 +3,7 @@
 // fresh install is a title bar, an editor and a status bar.
 
 import { h, icon, iconButton, clear, Disposable, toDisposable } from "./ui";
+import { invoke } from "./ipc";
 import { Emitter } from "./events";
 import * as commands from "./commands";
 import { keyCaps } from "./commands";
@@ -803,7 +804,12 @@ export class Workbench {
         this.placement[d.id] = { location: to, order: (i + 1) * 10 };
       }
     });
-    if (from !== to && wasActiveThere) this.state[from].active = this.viewsAt(from)[0]?.id ?? null;
+    if (from !== to && wasActiveThere) {
+      const next = this.viewsAt(from)[0]?.id ?? null;
+      this.state[from].active = next;
+      // The part shows its next view instead of staying on the one that left.
+      if (next && this.state[from].visible) void this.showView(next, false);
+    }
     if (previousAtTarget && previousAtTarget !== id) this.views.get(previousAtTarget)?.provider?.onHide?.();
     this.onDidChangePlacement.fire({ ...this.placement });
     void this.showView(id, false);
@@ -1123,6 +1129,11 @@ export class Workbench {
       const next = new Set(hidden);
       if (hide) next.add(vid);
       else next.delete(vid);
+      // The open view's icon stays on screen, so hiding it first moves to another one.
+      if (hide && this.activeAt("sidebar") === vid) {
+        const other = this.viewsAt("sidebar").find((d) => d.id !== vid && !next.has(d.id));
+        if (other && this.state.sidebar.visible) void this.showView(other.id, false);
+      }
       this.setOptions({ hiddenActivity: [...next] });
     };
     const views = this.viewsAt("sidebar");
@@ -1444,16 +1455,32 @@ export class Workbench {
     });
   }
 
-  private manageMenu(e: MouseEvent) {
+  private async manageMenu(e: MouseEvent) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    // The profiles, to switch with one click (VS Code's Profile ▸ submenu).
+    let prof: { name: string; available: string[] } | null = null;
+    try {
+      prof = await invoke("profile_get");
+    } catch {}
     // Opens upward from the status bar, its bottom just above the button.
     contextMenu(r.left, r.top - 4, [
       { label: "Command Palette…", keybinding: "mod+shift+p", run: () => commands.execute("workbench.commandPalette") },
-      { label: "Mods", keybinding: "mod+shift+x", run: () => commands.execute("mods.manage") },
+      { label: "Mods", run: () => commands.execute("mods.showView") },
+      { label: "Mods Page", keybinding: "mod+shift+x", run: () => commands.execute("mods.manage") },
       { separator: true, label: "" },
-      { label: "Profiles", run: () => commands.execute("profiles.manage") },
+      prof
+        ? {
+            label: `Profile (${prof.name})`,
+            submenu: [
+              ...prof.available.map((name) => ({ label: name, checked: name === prof!.name, run: () => name !== prof!.name && commands.execute("profiles.switch", name) })),
+              { separator: true, label: "" },
+              { label: "Profiles…", run: () => commands.execute("profiles.manage") },
+            ],
+          }
+        : { label: "Profiles", run: () => commands.execute("profiles.manage") },
       { label: "Settings", keybinding: "mod+,", run: () => commands.execute("preferences.settings") },
       { label: "Keyboard Shortcuts", run: () => commands.execute("workbench.keybindings") },
+      ...(commands.has("snippets.configure") ? [{ label: "Snippets", run: () => commands.execute("snippets.configure") }] : []),
       { label: "Color Theme…", run: () => commands.execute("preferences.theme") },
       { label: "File Icon Theme…", run: () => commands.execute("preferences.fileIconTheme") },
       { separator: true, label: "" },

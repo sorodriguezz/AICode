@@ -102,6 +102,11 @@ export function eventChord(e: KeyboardEvent): string {
   else if (e.code === "Comma") key = ",";
   else if (e.code === "Period") key = ".";
   else if (e.code === "Slash") key = "/";
+  else if (e.code === "BracketLeft") key = "[";
+  else if (e.code === "BracketRight") key = "]";
+  else if (e.code === "Semicolon") key = ";";
+  else if (e.code === "Quote") key = "'";
+  else if (e.code === "Backslash") key = "\\";
   else if (e.code === "Equal") key = "=";
   else if (e.code === "Minus") key = "-";
   if (key === " ") key = "space";

@@ -1,0 +1,58 @@
+{
+  "id": "aicode.snippets",
+  "name": "Snippets",
+  "version": "1.0.0",
+  "description": "Snippets like VS Code's: type a prefix (clg) and it expands to console.log($1); with tab stops. Ships common ones for JavaScript, TypeScript, Python and more, and you write your own in JSON files (per language or global, with a scope) from Snippets: Configure Snippets.",
+  "author": "AICode",
+  "icon": "symbol-snippet",
+  "main": "main.js",
+  "api": 1,
+  "permissions": [
+    "fs:read",
+    "fs:write"
+  ],
+  "activation": [
+    "onStartup"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "snippets.configure",
+        "title": "Configure Snippets",
+        "category": "Snippets"
+      },
+      {
+        "id": "snippets.insert",
+        "title": "Insert Snippet",
+        "category": "Snippets"
+      },
+      {
+        "id": "snippets.toggle",
+        "title": "Toggle Snippets",
+        "category": "Snippets"
+      },
+      {
+        "id": "snippets.reveal",
+        "title": "Reveal Snippets Folder",
+        "category": "Snippets"
+      }
+    ],
+    "settings": {
+      "enabled": {
+        "type": "boolean",
+        "default": true,
+        "description": "Offer snippets while typing."
+      },
+      "builtins": {
+        "type": "boolean",
+        "default": true,
+        "description": "Include the snippets that ship with the mod (clg, imp, fori, …). Yours always take priority."
+      },
+      "tabExpand": {
+        "type": "boolean",
+        "default": true,
+        "description": "Press Tab right after a prefix to expand it, even when the suggestion list is closed."
+      }
+    }
+  }
+}

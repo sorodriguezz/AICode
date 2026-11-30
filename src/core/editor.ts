@@ -1835,6 +1835,73 @@ export class EditorService {
       this.renderTabs();
       await import("./config").then(({ config }) => config.update("core", "workbench.previewEditors", this.previewEnabled)).catch(() => {});
     }, "View");
+    this.registerEditorActions();
+  }
+
+  /**
+   * Every Monaco action (Toggle Line Comment, Move Line Up, Add Cursor Below…) becomes a command
+   * of ours, with its default key moved into our own keybinding table (owner "core", the app's
+   * base layer) and Monaco's native binding removed. From then on there is one source of truth:
+   * Keyboard Shortcuts shows, rebinds and detects conflicts for these like any other command.
+   */
+  private registerEditorActions() {
+    const keys = (this.editor as any)._standaloneKeybindingService;
+    const ctx = (this.editor as any)._contextKeyService;
+    const name = (code: number): string | null => {
+      const n = monaco.KeyCode[code] as string | undefined;
+      if (!n) return null;
+      const fixed: Record<string, string> = { UpArrow: "arrowup", DownArrow: "arrowdown", LeftArrow: "arrowleft", RightArrow: "arrowright", BracketLeft: "[", BracketRight: "]", Semicolon: ";", Quote: "'", Backslash: "\\", Backquote: "`", Comma: ",", Period: ".", Slash: "/", Equal: "=", Minus: "-", Space: "space" };
+      if (fixed[n]) return fixed[n];
+      if (/^Key[A-Z]$/.test(n)) return n.slice(3).toLowerCase();
+      if (/^Digit\d$/.test(n)) return n.slice(5);
+      if (/^(Numpad|Audio|Media|Browser|Launch|Intl|Unknown|KEY_IN_COMPOSITION|ABNT|OEM)/.test(n)) return null;
+      return n.toLowerCase();
+    };
+    const taken: string[] = [];
+    const defaults: any[] = keys?.getKeybindings?.() ?? [];
+    for (const action of this.editor.getSupportedActions()) {
+      const existing = commands.has(action.id);
+      if (!existing) {
+        commands.register(
+          action.id,
+          () => {
+            this.editor.focus();
+            return this.editor.getAction(action.id)?.run();
+          },
+          { title: action.label, category: "Editor", owner: "core" },
+        );
+      }
+      let moved = false;
+      for (const item of defaults) {
+        if (item.command !== action.id || !item.isDefault || !item.resolvedKeybinding) continue;
+        const chords: any[] = (item.resolvedKeybinding as any)._chords ?? [];
+        const parts = chords.map((ch) => {
+          const k = name(ch.keyCode);
+          if (!k) return null;
+          return [ch.ctrlKey && "ctrl", ch.shiftKey && "shift", ch.altKey && "alt", ch.metaKey && "cmd", k].filter(Boolean).join("+");
+        });
+        if (!parts.length || parts.some((x) => !x)) continue;
+        const when = item.when;
+        commands.bind(
+          parts.join(" "),
+          action.id,
+          "core",
+          undefined,
+          () => {
+            if (!this.activeText() || !this.editor.hasTextFocus()) return false;
+            try {
+              return !when || ctx.contextMatchesRules(when);
+            } catch {
+              return true;
+            }
+          },
+        );
+        moved = true;
+      }
+      if (moved) taken.push(action.id);
+    }
+    // Monaco's own copy of those keys goes away, or a key the user frees or reassigns would still fire.
+    monaco.editor.addKeybindingRules(taken.map((id) => ({ keybinding: 0, command: "-" + id })));
   }
 
   private textOrNative(which: "undo" | "redo") {
